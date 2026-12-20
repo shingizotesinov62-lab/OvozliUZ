@@ -1,7 +1,13 @@
 import main
+import pytest
 from fastapi.testclient import TestClient
 
 client = TestClient(main.app)
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limit_state():
+    getattr(main, "_request_timestamps", {}).clear()
 
 
 class FakeGeminiModels:
@@ -128,3 +134,14 @@ def test_empty_groq_answer_returns_clear_error(monkeypatch):
 
     assert response.status_code == 502
     assert response.json()["detail"] == "Groq AI bo‘sh javob qaytardi."
+
+
+def test_chat_rate_limits_repeated_requests_globally(monkeypatch):
+    setup_env(monkeypatch)
+    monkeypatch.setattr(main.genai, "Client", lambda **kwargs: FakeGeminiClient("Javob"))
+
+    responses = [client.post("/chat", json={"message": "Salom"}) for _ in range(11)]
+
+    assert all(response.status_code == 200 for response in responses[:10])
+    assert responses[10].status_code == 429
+    assert "Juda ko‘p so‘rov" in responses[10].json()["detail"]
