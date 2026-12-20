@@ -4,7 +4,7 @@
 
 **Goal:** Keep the Ovozli UZ `POST /chat` API available by trying Gemini first and using Groq only when Gemini is rate-limited or quota-exhausted.
 
-**Architecture:** Preserve the existing FastAPI endpoint and response contract. Add a Groq provider call, classify Gemini quota/rate-limit failures, and fall back only for those failures; report the actual provider in the response and health endpoint without exposing secrets.
+**Architecture:** Preserve the existing FastAPI endpoint and response contract. Add a Groq provider call, classify Gemini quota/rate-limit failures, and fall back only for those failures; report the actual provider in the response and health endpoint without exposing secrets. Add a simple process-wide request limit to reduce accidental exhaustion of provider quotas.
 
 **Tech Stack:** Python, FastAPI, google-genai, Groq Python SDK, pytest.
 
@@ -17,6 +17,7 @@
 - Keep existing mobile test page functional.
 - Use free-tier access only; do not enable paid billing.
 - Groq model is configurable through `GROQ_MODEL`; default to `openai/gpt-oss-20b`, a currently listed Groq model.
+- Limit the public `/chat` endpoint to 10 requests per minute per running server process.
 
 ## Review Focus
 
@@ -25,6 +26,7 @@
 - Missing Groq key after Gemini quota exhaustion returns a clear setup error.
 - Groq quota/auth/network failures return a readable error without leaking provider details or secrets.
 - Empty provider responses are rejected clearly; `/health` reports key presence only, never key values.
+- The process-wide request limit blocks the 11th request within a 60-second window.
 
 ---
 
@@ -44,6 +46,7 @@
 - [ ] If Gemini quota is exhausted and Groq is not configured, return HTTP 503 with a concise Uzbek setup message.
 - [ ] If Groq fails, log provider name and exception class only; return a safe Uzbek error that does not expose credentials or raw provider response.
 - [ ] Update `/health` and the browser test page to show configured providers and which provider answered.
+- [ ] Add process-wide throttling of 10 chat requests per 60 seconds.
 - [ ] Verify Python syntax and manually inspect the response contract before committing.
 
 ### Task 2: Add automated fallback tests
@@ -61,6 +64,7 @@
 - [ ] Test a non-quota Gemini error does not call Groq.
 - [ ] Test Groq failure returns a safe error and does not expose raw exception text.
 - [ ] Test `/health` reports key presence without exposing key values.
+- [ ] Test empty Groq responses and process-wide rate limiting.
 - [ ] Run the tests and confirm all pass.
 
 ### Task 3: Deploy and verify
@@ -78,3 +82,4 @@
 
 - Ruling: Use `openai/gpt-oss-20b` instead of the original plan's `llama-3.3-70b-versatile` because Groq's official deprecation page says the latter was shut down on 2026-08-16; the GPT-OSS 20B model is currently listed. Cost if wrong: Groq may retire or change the model later; `GROQ_MODEL` remains configurable.
 - Ruling: Keep implementation on `gemini-groq-fallback` rather than committing to `main`; this avoids changing the live Render deployment before review. Cost if wrong: deployment waits until the branch is merged.
+- Ruling: Add a process-wide 10-requests-per-minute limit because the existing public endpoint could otherwise burn the user's limited provider quota if discovered by others. Cost if wrong: all users of this single server share the same cap; a multi-user deployment should move rate limiting to a shared store and consider per-user authentication.
