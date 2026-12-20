@@ -1,5 +1,8 @@
 import logging
 import os
+from collections import deque
+from threading import Lock
+from time import monotonic
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,6 +14,22 @@ from groq import Groq
 
 app = FastAPI(title="Ovozli UZ API", version="0.4.0")
 logger = logging.getLogger("ovozli_uz")
+_request_timestamps: deque[float] = deque()
+_rate_limit_lock = Lock()
+
+
+def _enforce_rate_limit() -> None:
+    now = monotonic()
+    with _rate_limit_lock:
+        while _request_timestamps and now - _request_timestamps[0] >= 60:
+            _request_timestamps.popleft()
+        if len(_request_timestamps) >= 10:
+            raise HTTPException(
+                status_code=429,
+                detail="Juda ko‘p so‘rov yuborildi. Bir daqiqadan keyin qayta urinib ko‘ring.",
+            )
+        _request_timestamps.append(now)
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -102,6 +121,7 @@ def health():
 
 @app.post("/chat")
 def chat(body: ChatRequest):
+    _enforce_rate_limit()
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise HTTPException(
