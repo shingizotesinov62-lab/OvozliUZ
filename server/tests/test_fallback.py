@@ -117,3 +117,14 @@ def test_health_reports_key_presence_without_exposing_keys(monkeypatch):
     assert payload["provider_order"] == ["Gemini", "Groq (quota fallback)"]
     assert "private-gemini-value" not in response.text
     assert "private-groq-value" not in response.text
+
+
+def test_empty_groq_answer_returns_clear_error(monkeypatch):
+    setup_env(monkeypatch)
+    monkeypatch.setattr(main.genai, "Client", lambda **kwargs: FakeGeminiClient(Exception("429 quota exceeded")))
+    monkeypatch.setattr(main, "Groq", lambda **kwargs: FakeGroq("   "))
+
+    response = client.post("/chat", json={"message": "Salom"})
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Groq AI bo‘sh javob qaytardi."
